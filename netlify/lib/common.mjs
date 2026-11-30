@@ -208,10 +208,15 @@ export async function alert(L, cfg, event = "new_lead", extra = {}) {
    Passwords shorter than 12 characters are refused. Optional: CRM_ALLOWED_IPS=1.2.3.4,5.6.7.8 */
 export const MIN_PW = 12, SESSION_HOURS = 12;
 const pwHash = (pw) => createHash("sha256").update("mm-pw:" + pw).digest("hex").slice(0, 16);
-const secret = (cfg) => process.env.SESSION_SECRET || createHash("sha256").update("mm-session:" + (cfg.adminPassword || "") + JSON.stringify((cfg.envAgents || cfg.agents).map((a) => a.password || ""))).digest("hex");
+const secret = (cfg) => process.env.SESSION_SECRET || createHash("sha256").update("mm-session:" + (cfg.adminPassword || "") + JSON.stringify((cfg.envAgents || cfg.agents).map((a) => a.password || "")) + "|" + (cfg.resendKey || "")).digest("hex");
+/* Email sign-in for the owner: works when OWNER_EMAIL and RESEND_API_KEY are set, with or without AGENT_PASSWORD.
+   The Resend key is part of the signing secret, so sessions can't be forged even with no password set. */
+export const ownerEmail = () => (process.env.OWNER_EMAIL || "").trim().toLowerCase();
+export const emailSignIn = (cfg) => !!(ownerEmail() && cfg.resendKey);
 export function users(cfg) {
   const list = [];
-  if (cfg.adminPassword && cfg.adminPassword.length >= MIN_PW) list.push({ role: "admin", id: "admin", name: process.env.ADMIN_NAME || "Admin", pw: cfg.adminPassword });
+  if (cfg.adminPassword && cfg.adminPassword.length >= MIN_PW) list.push({ role: "admin", id: "admin", name: process.env.ADMIN_NAME || "Admin", email: ownerEmail(), pw: cfg.adminPassword });
+  else if (emailSignIn(cfg)) list.push({ role: "admin", id: "admin", name: process.env.ADMIN_NAME || "Admin", email: ownerEmail(), pw: "", emailOnly: true, pwv: "email:" + pwHash("owner:" + ownerEmail()) });
   for (const a of cfg.agents) {
     if (a.advisor) { if (a.pwh && a.active !== false) list.push({ role: "agent", id: a.id, name: a.name, email: a.email, pwh: a.pwh, pwv: a.pwv, advisor: true }); }
     else if (a.password && a.password.length >= MIN_PW && a.active !== false) list.push({ role: "agent", id: a.id, name: a.name, pw: a.password });
@@ -225,12 +230,14 @@ export function ipAllowed(ip) {
 export function checkPassword(cfg, pw, email) {
   if (email) {   // advisors sign in with email + password
     const e = String(email).trim().toLowerCase();
+    const owner = users(cfg).find((x) => x.role === "admin" && x.email && x.email === e);   // the owner (OWNER_EMAIL + AGENT_PASSWORD)
+    if (owner) return !owner.emailOnly && same(pw, owner.pw) ? owner : null;
     const u = users(cfg).find((x) => x.advisor && (x.email || "").toLowerCase() === e);
     const ok = verifyPw(pw, u ? u.pwh : DUMMY_HASH);   // always do the slow check so timing doesn't reveal which emails exist
     return u && ok ? u : null;
   }
   let hit = null;
-  for (const u of users(cfg)) if (!u.advisor && same(pw, u.pw) && !hit) hit = u; // check every user so timing doesn't reveal which one matched
+  for (const u of users(cfg)) if (!u.advisor && !u.emailOnly && same(pw, u.pw) && !hit) hit = u; // check every user so timing doesn't reveal which one matched
   return hit;
 }
 const sessionTag = (u) => u.pwv || pwHash(u.pw);
