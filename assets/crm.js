@@ -102,17 +102,57 @@ async function advAct(m,id,act){
 }
 
 /* ---------- auth ---------- */
-function login(msg,email){
-  root.innerHTML=`<div class="login"><img src="/assets/brand/logo-compact-dark.png" alt="Mr. Marketplace"><h1>Mr. Marketplace CRM</h1><p>Sign in to see your leads.</p>
-   <form><input type="email" name="u" placeholder="Email (advisors)" autocomplete="username" value="${esc(email||"")}"><input type="password" name="p" placeholder="Password" autocomplete="current-password"><p class="e">${esc(msg||"")}</p><button>Sign in</button></form><p class="lg-join">Not an advisor yet? <a href="/agents/">Apply to join</a></p></div>`;
-  root.querySelector(email?'[name="p"]':'[name="u"]').focus();
-  root.querySelector("form").onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector("button");btn.disabled=true;btn.textContent="Signing in…";
-    const em=e.target.u.value.trim();
-    const r=await fetch("/api/agent/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:e.target.p.value,...(em?{email:em}:{})})}).then(async x=>{const j=await x.json().catch(()=>({}));return{...j,adv:j.status,status:x.status}}).catch(()=>({status:0}));
-    e.target.p.value="";
-    if(r.ok&&r.token){pw=r.token;try{sessionStorage.setItem("mm_tok",pw)}catch(x){}const m=await api("/api/agent/me");if(m.ok){me=m;return boot()}}
+const post=(u,b)=>fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)}).then(async x=>({...(await x.json().catch(()=>({}))),http:x.status})).catch(()=>({http:0}));
+const LOGO='<img src="/assets/brand/logo-compact-dark.png" alt="Mr. Marketplace">';
+async function signedIn(tok){pw=tok;try{sessionStorage.setItem("mm_tok",pw)}catch(x){}const m=await api("/api/agent/me");if(m.ok){me=m;boot();return true}return false}
+function login(msg,email,usePw){
+  root.innerHTML=`<div class="login">${LOGO}<h1>Mr. Marketplace CRM</h1><p>${usePw?"Sign in with your email and password.":"Enter your email and we'll send you a link to approve the sign-in."}</p>
+   <form><input type="email" name="u" placeholder="Email" autocomplete="username" required value="${esc(email||"")}">${usePw?'<input type="password" name="p" placeholder="Password" autocomplete="current-password" required>':""}<p class="e">${esc(msg||"")}</p><button>${usePw?"Sign in":"Email me a sign-in link"}</button></form>
+   <p class="lg-join"><a href="#" data-sw>${usePw?"Sign in with an email link instead":"Use a password instead"}</a></p><p class="lg-join">Not an advisor yet? <a href="/agents/">Apply to join</a></p></div>`;
+  root.querySelector("[data-sw]").onclick=e=>{e.preventDefault();login("",root.querySelector('[name="u"]').value.trim(),!usePw)};
+  root.querySelector(usePw&&email?'[name="p"]':'[name="u"]').focus();
+  root.querySelector("form").onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector("button"),em=f.u.value.trim();btn.disabled=true;btn.textContent=usePw?"Signing in…":"Sending…";
+    if(!usePw){
+      const r=await post("/api/agent/email-signin",{email:em});
+      if(r.ok&&r.request)return waiting(em,r.request);
+      if(r.http===503)return login("Email sign-in isn't turned on yet, so use your password for now.",em,true);
+      return login(r.http===429?"Too many sign-in emails. Try again in 15 minutes.":r.http===502?"We couldn't send the email. Try again in a minute.":"Enter a valid email address.",em,false);
+    }
+    const r=await post("/api/agent/login",{password:f.p.value,...(em?{email:em}:{})});
+    f.p.value="";
+    if(r.ok&&r.token&&await signedIn(r.token))return;
     const INACTIVE={approved:"You're approved. Your access starts as soon as your first weekly payment goes through.",past_due:"Your weekly payment didn't go through, so your access is paused. Update your payment to continue receiving leads.",paused:"Your access is paused. Please contact Mr. Marketplace.",canceled:"Your membership has ended. Contact Mr. Marketplace to restart it."};
-    login(r.status===403&&r.error==="inactive"?(INACTIVE[r.adv]||"Your access isn't active right now."):r.status===429?"Too many attempts. Try again in 15 minutes.":r.status===401?(em?"Incorrect email or password.":"Incorrect password."):r.status===503?(r.detail||"Sign-in isn't set up yet."):"Can't reach the server. Is the site deployed on Netlify?",em)};
+    login(r.http===403&&r.error==="inactive"?(INACTIVE[r.status]||"Your access isn't active right now."):r.http===429?"Too many attempts. Try again in 15 minutes.":r.http===401?(em?"Incorrect email or password.":"Incorrect password."):r.http===503?(r.detail||"Sign-in isn't set up yet."):"Can't reach the server. Try again in a minute.",em,true)};
+}
+/* waiting for the owner to press "Approve" in the email */
+function waiting(email,request){
+  root.innerHTML=`<div class="login">${LOGO}<h1>Check your email</h1><p>If <b>${esc(email)}</b> can sign in, we sent it a link. Open the email and press <b>Approve sign-in</b>. This page signs you in by itself.</p><p class="e" style="color:var(--body)">Waiting for approval…</p><p class="lg-join"><a href="#" data-back>Use a different email</a></p></div>`;
+  let stop=false;const end=Date.now()+10*60000;
+  root.querySelector("[data-back]").onclick=e=>{e.preventDefault();stop=true;login("",email,false)};
+  (async function poll(){
+    if(stop)return;
+    if(Date.now()>end){stop=true;return login("That sign-in link expired. Send a new one.",email,false)}
+    const r=await post("/api/agent/email-signin/status",{request});
+    if(stop)return;
+    if(r.ok&&r.status==="approved"&&r.token){stop=true;if(!(await signedIn(r.token)))login("Something went wrong. Try again.",email,false);return}
+    if(r.ok&&r.status==="expired"){stop=true;return login("That sign-in link expired. Send a new one.",email,false)}
+    setTimeout(poll,r.http===429?10000:2500);
+  })();
+}
+/* the page opened from the sign-in email (#approve=...) */
+async function approve(code){
+  history.replaceState(null,"","/crm/");
+  root.innerHTML=`<div class="login">${LOGO}<h1>Checking your link…</h1></div>`;
+  const c=await post("/api/agent/email-signin/approve",{code,check:true});
+  if(!c.ok){root.innerHTML=`<div class="login">${LOGO}<h1>This link has expired</h1><p>Sign-in links work once and expire after 10 minutes. Go back to the sign-in page and send a new one.</p><p class="lg-join"><a href="/crm/">Go to sign-in</a></p></div>`;return}
+  const when=c.at?new Date(c.at).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"";
+  root.innerHTML=`<div class="login">${LOGO}<h1>Approve this sign-in?</h1><p>Only approve if you just asked to sign in.</p>
+   <p style="background:#f2f5f9;border-radius:8px;padding:12px 14px;font-size:14px;text-align:left">Device: <b>${esc(c.device||"Unknown")}</b><br>Requested: ${esc(when)}<br>IP address: ${esc(c.ip||"")}</p>
+   <form><p class="e"></p><button>Approve sign-in</button></form><p class="lg-join"><a href="/crm/">This wasn't me</a></p></div>`;
+  root.querySelector("form").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;b.textContent="Approving…";
+    const r=await post("/api/agent/email-signin/approve",{code});
+    root.innerHTML=r.ok?`<div class="login">${LOGO}<h1>Sign-in approved</h1><p>Go back to the page where you asked to sign in. It will open the CRM in a few seconds. You can close this tab.</p></div>`
+      :`<div class="login">${LOGO}<h1>This link has expired</h1><p>Go back to the sign-in page and send a new one.</p><p class="lg-join"><a href="/crm/">Go to sign-in</a></p></div>`};
 }
 /* advisor creates a password from their invite link (#setup=...) */
 async function setup(token){
@@ -126,7 +166,7 @@ async function setup(token){
     const r=await fetch("/api/advisor/setup",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({token,password:f.p.value})}).then(r=>r.json()).catch(()=>({}));
     f.p.value=f.c.value="";history.replaceState(null,"","/crm/");
     if(!r.ok){er.textContent=r.error==="weak_password"?"Use at least 12 characters.":"Couldn't save. The link may have expired.";b.disabled=false;b.textContent="Create password";return}
-    login(r.active?"Password created. Sign in below.":"Password created. You can sign in as soon as your first weekly payment goes through.",r.email)};
+    login(r.active?"Password created. Sign in below.":"Password created. You can sign in as soon as your first weekly payment goes through.",r.email,true)};
 }
 async function boot(){
   if(!me){const r=await api("/api/agent/me");if(!r.ok){try{sessionStorage.removeItem("mm_tok")}catch(e){}pw="";return login("")}me=r}
@@ -378,6 +418,6 @@ function csv(){
 }
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),5000)}
 function beep(){try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.setValueAtTime(.08,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.5);o.start();o.stop(c.currentTime+.5)}catch(e){}}
-const SETUP=(location.hash.match(/^#setup=([a-f0-9]{32})$/)||[])[1];
-SETUP?setup(SETUP):pw?boot():login();
+const SETUP=(location.hash.match(/^#setup=([a-f0-9]{32})$/)||[])[1],APPROVE=(location.hash.match(/^#approve=([a-f0-9]{32})$/)||[])[1];
+APPROVE?approve(APPROVE):SETUP?setup(SETUP):pw?boot():login();
 })();
