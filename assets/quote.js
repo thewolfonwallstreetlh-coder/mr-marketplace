@@ -115,9 +115,10 @@ const STEP={
   read:()=>{if(!S.work)return[null,"Please choose what best describes your work."];S.coverage=val("q_cov");if(!S.coverage)return["q_cov","Please tell us how you're covered today."];
     S.premium=S.coverage==="Not currently insured"?"":val("q_prem");S.cond=val("q_cond");if(!S.serious)return[null,tr("Please answer the cancer or terminal illness question.")];if(!S.budget)return[null,"Please choose a budget, or 'Not sure'."];if(!S.tob)return[null,"Please answer the tobacco question. It affects Marketplace prices."];}},
  income:{stage2:true,title:"Last step: your household income.",sub:"Used only to calculate any tax credit on your rates. Kept private and never shared.",btn:"See my rates",
-  html:()=>`<div class="f"><label for="q_inc">Estimated household income for next year</label><div class="pre"><span>$</span><input id="q_inc" inputmode="numeric" placeholder="e.g. 250,000" value="${S.income?S.income.toLocaleString():""}"></div></div>`,
+  html:()=>`<div class="f"><label for="q_inc">Estimated household income for next year</label><div class="pre"><span>$</span><input id="q_inc" inputmode="numeric" placeholder="e.g. 250,000" value="${S.income?S.income.toLocaleString():""}"></div></div>
+   <label for="q_optin" style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;cursor:pointer"><input id="q_optin" type="checkbox" style="width:18px;height:18px;margin-top:2px;flex:none" ${S.optin?"checked":""}><span><b style="color:#0b1f3a;font-weight:700;font-size:15px">${tr("Ready to view plans")}</b><span id="t_optin" style="display:block;font-size:12.5px;line-height:1.45;color:#5b6b80;margin-top:2px">${tr("I agree that a licensed insurance broker may call me to help me find a plan that fits my budget.")}</span></span></label>`,
   bind:()=>moneyInput("q_inc"),
-  read:()=>{S.income=+val("q_inc").replace(/\D/g,"");if(!S.income)return["q_inc","Please enter an estimate."];}},
+  read:()=>{S.income=+val("q_inc").replace(/\D/g,"");if(!S.income)return["q_inc","Please enter an estimate."];S.optin=chk("q_optin");if(!S.optin)return["q_optin",tr("Please check the box to view your plans.")];S.optinText=(root.querySelector("#t_optin")||{}).textContent||"";}},
  qualifyBiz:{stage2:true,title:"Personalize your review.",sub:"So your specialist can prepare before reaching out.",btn:"Finish",
   html:()=>`<div class="row"><div class="f"><label for="q_bcov">Current coverage</label><select id="q_bcov"><option value="">Select one</option>${["We offer coverage today","Employees buy their own","No coverage today"].map(o=>`<option ${S.coverage===o?"selected":""}>${o}</option>`).join("")}</select></div>
    <div class="f"><label for="q_ren">Renewal or start month</label><select id="q_ren"><option value="">Select</option>${["January","February","March","April","May","June","July","August","September","October","November","December","Not sure"].map(o=>`<option ${S.renewal===o?"selected":""}>${o}</option>`).join("")}</select></div></div>
@@ -240,7 +241,7 @@ function payload(R,Q,stage){
    consents:(()=>{const t=(document.getElementById("t_consent")?.textContent||"").replace(/\s*(Privacy|Privacidad)$/,"").trim()||S.consentText||"";if(t)S.consentText=t;const g={given:true,text:t};return{call:g,text:g,email:g,disclosure:"Shown directly above the Continue button",client_time:new Date().toISOString(),page:location.href,user_agent:navigator.userAgent}})(),
    location:{zip:S.zip,state:S.state,county:(R&&R.county)||""},
    household:{who:S.who,ages:S.ages,size:S.ages.length},
-   answers:{start:S.start,dob:S.dob||"",conditions:S.cond||"",serious_condition:S.serious||"",work:S.work||"",current_coverage:S.coverage||"",current_premium:S.premium||"",income:S.income||null,budget:S.budget||"",tobacco:S.tob||"",
+   answers:{start:S.start,plans_optin:S.optin?"yes":"",plans_optin_text:S.optin?(S.optinText||""):"",dob:S.dob||"",conditions:S.cond||"",serious_condition:S.serious||"",work:S.work||"",current_coverage:S.coverage||"",current_premium:S.premium||"",income:S.income||null,budget:S.budget||"",tobacco:S.tob||"",
             business_name:S.biz||"",employees:S.emps||"",renewal_month:S.renewal||""},
    qualification:Q,
    rates:R?{status:R.ok?"shown":(R.reason||"n/a"),count:R.ok?R.plans.length:0,carriers:R.ok?(R.carriers||[]).length:0,lowest:Q.lowest_premium,year:R.year||null}:{},
