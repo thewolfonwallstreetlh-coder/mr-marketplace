@@ -98,8 +98,11 @@ def legal_html():
 
 def head(title, desc, path, schema, noindex=False, extra_css=""):
     s = SITE; url = s["domain"] + path
-    ga = (f'<script async src="https://www.googletagmanager.com/gtag/js?id={s["ga4"]}"></script>'
-          f'<script src="/assets/ga.js" data-id="{E(s["ga4"])}" defer></script>') if s["ga4"] and not noindex else ""
+    gtm = s.get("gtm", ""); ads = s.get("gads", "")
+    attrs = f' data-id="{E(s["ga4"])}"' + (f' data-ads="{E(ads)}" data-ads-label="{E(s.get("gads_lead_label",""))}"' if ads else "")
+    loader = (f'<script async src="https://www.googletagmanager.com/gtm.js?id={E(gtm)}"></script>' if gtm else
+              (f'<script async src="https://www.googletagmanager.com/gtag/js?id={E(s["ga4"] or ads)}"></script>' if (s["ga4"] or ads) else ""))
+    ga = (f'<script src="/assets/ga.js"{attrs}></script>' + loader) if loader and not noindex else ""
     gsc = f'<meta name="google-site-verification" content="{s["gsc"]}">' if s["gsc"] else ""
     es = LANG["v"] == "es"; home_ = "/es/" if es else "/"
     nav = nav_html(es)

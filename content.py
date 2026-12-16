@@ -30,6 +30,9 @@ SITE = {
     "google_reviews_url": "",
     "states_line": "Licensed in [list your states].",
     "ga4": "",            # e.g. G-XXXXXXX  (Google Analytics 4)
+    "gtm": "GTM-MNWVPVZL",  # Google tag container from Google Ads
+    "gads": "AW-18592514211",  # Google Ads conversion ID
+    "gads_lead_label": "W01mCLrQ580dEKOBzaFF",  # "Submit lead form" conversion label
     "gsc": "",            # Google Search Console verification code
 }
 SITE["carriers"] = " and ".join(n for n,_ in SITE["offered_carriers"])
