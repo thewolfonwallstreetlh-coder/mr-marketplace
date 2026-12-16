@@ -4,7 +4,7 @@
 import { json, db, settings, qualify, route, bumpLoad, publicAgent, alert, confirm, stateFromZip, rid, body, ipOf, limit, tooMany, same, ID_RE, TOKEN_RE, str, oneOf, num, NAMES , loadAdvisors } from "../lib/common.mjs";
 
 // Only known answer fields are kept, each with a type and length limit. Anything else is dropped.
-const ANSWERS = { start: ["asap", "next", "later", "research"], work: ["self", "owner", "w2", "between", "other"], tobacco: ["yes", "no"], serious_condition: ["yes", "no"], budget: ["500", "1000", "2000", "9999", "unsure"] };
+const ANSWERS = { start: ["asap", "next", "later", "research"], work: ["self", "owner", "w2", "between", "other"], tobacco: ["yes", "no"], serious_condition: ["yes", "no"], plans_optin: ["yes"], budget: ["500", "1000", "2000", "9999", "unsure"] };
 function clean(a) {
   if (!a || typeof a !== "object") return {};
   const o = {};
@@ -14,6 +14,7 @@ function clean(a) {
   if (a.doctors != null) o.doctors = str(a.doctors, 300);
   if (a.dob != null && /^\d{4}-\d{2}-\d{2}$/.test(String(a.dob))) o.dob = String(a.dob);
   if (a.conditions != null) o.conditions = str(a.conditions, 500);
+  if (a.plans_optin_text != null) o.plans_optin_text = str(a.plans_optin_text, 300);
   if (a.prescriptions != null) o.prescriptions = oneOf(String(a.prescriptions), ["yes", "no", ""]);
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
 }
@@ -36,6 +37,7 @@ export default async (req, context) => {
     if (!L || !same(L.token, b.token)) return json({ ok: false, error: "not_found" }, 404);
     if ((L.events || []).filter((e) => e.type === "qualified").length >= 5) return json({ ok: false, error: "too_many_updates" }, 429);
     L.answers = { ...L.answers, ...clean(b.answers) };
+    if (L.answers.plans_optin === "yes" && !L.consents.plans_optin) L.consents.plans_optin = { given: true, text: L.answers.plans_optin_text || "", server_time: now, ip };   // "Ready to view plans" checkbox
     if (b.rates) L.rates = cleanRates(b.rates);
     if (b.location?.county) L.location.county = str(b.location.county, 80);
     const secs = num(b.tracking?.seconds, 0, 86400); if (secs != null) L.tracking = { ...L.tracking, seconds: secs };
