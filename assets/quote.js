@@ -10,7 +10,7 @@ const QCONFIG = {
   callbackMinutes: 10,
 
   // Qualification
-  minIncome: 60000,          // households below this income go to HealthCare.gov (they likely get large tax credits there)
+  minIncome: 50000,          // households below this income go to HealthCare.gov (they likely get large tax credits there)
   licensedStates: [],        // e.g. ["FL","TX","GA"]; empty = all states
   sendCategoryD: false,      // only used in fallback mode; the server decides when deployed
 
@@ -38,7 +38,8 @@ const LOCK='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-wi
 const gt=(ev,p)=>{try{window.gtag&&gtag("event",ev,p||{})}catch(e){}};
 const stateFromZip=z=>{const p=parseInt(String(z).slice(0,3),10);const r=Q_ZIP3.find(([a,b])=>p>=a&&p<=b);return r?r[2]:""};
 const planYear=()=>{const d=new Date();return d.getMonth()>=9?d.getFullYear()+1:d.getFullYear()};
-const target=()=>QCONFIG.minIncome||60000;
+const target=()=>QCONFIG.minIncome||50000;
+const ageFrom=d=>{const b=new Date(d+"T12:00:00"),n=new Date();if(isNaN(b))return NaN;let a=n.getFullYear()-b.getFullYear();if(n.getMonth()<b.getMonth()||(n.getMonth()===b.getMonth()&&n.getDate()<b.getDate()))a--;return a};
 const t0=Date.now();
 let S={who:"me",answers:{}}, step=0, flow=[];
 const ES=document.documentElement.lang==="es";
@@ -67,14 +68,14 @@ const STEP={
     if(QCONFIG.licensedStates.length&&!QCONFIG.licensedStates.includes(S.state))return"STATE";}},
  about:{title:"A few quick details.",sub:"Prices depend on your ZIP code and the ages of everyone covered.",
   html:()=>`<div class="row"><div class="f"><label for="q_zip">ZIP code</label><input id="q_zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(S.zip)}"></div>
-    <div class="f"><label for="q_age">Your age</label><input id="q_age" type="number" inputmode="numeric" min="18" max="99" value="${esc(S.age)}"></div>
+    <div class="f"><label for="q_dob">${tr("Your date of birth")}</label><input id="q_dob" type="date" autocomplete="bday" max="${new Date().toISOString().slice(0,10)}" value="${esc(S.dob)}"></div>
     ${/couple|family/.test(S.who)?`<div class="f"><label for="q_sage">Spouse's age</label><input id="q_sage" type="number" inputmode="numeric" value="${esc(S.sage)}"></div>`:""}</div>
    ${/kids|family/.test(S.who)?`<div class="f"><label for="q_kids">Children</label><select id="q_kids">${[1,2,3,4,5].map(n=>`<option ${+S.kids===n?"selected":""}>${n}</option>`).join("")}</select><div class="kids"></div></div>`:""}
    <div class="f"><span class="lb">When do you want coverage to start?</span>${pills("start",[["asap","As soon as possible"],["next","Next month"],["later","In 2 to 3 months"],["research","Just researching"]])}</div>`,
   bind:()=>{bindPills();const k=root.querySelector("#q_kids");if(k){k.onchange=kids;kids()}},
   read:()=>{S.zip=val("q_zip");if(!/^\d{5}$/.test(S.zip))return["q_zip","Please enter a 5-digit ZIP code."];
     const zs=stateFromZip(S.zip);if(zs&&zs!==S.state)return["q_zip",`That ZIP code isn't in ${Q_NAMES[S.state]}. Please check it or change your state.`];
-    S.age=+val("q_age");if(!S.age||S.age<18||S.age>110)return["q_age","Please enter your age."];if(S.age>=65)return"MEDICARE";
+    S.dob=val("q_dob");S.age=S.dob?ageFrom(S.dob):NaN;if(!S.dob||!(S.age>=18)||S.age>110)return["q_dob",tr("Please enter your date of birth. You must be 18 or older.")];if(S.age>=65)return"MEDICARE";
     S.ages=[S.age];S.spouse=false;
     if(/couple|family/.test(S.who)){S.sage=+val("q_sage");if(!S.sage||S.sage<18)return["q_sage","Please enter your spouse's age."];if(S.sage<65){S.ages.push(S.sage);S.spouse=true}}
     if(/kids|family/.test(S.who)){S.kids=+val("q_kids");S.kidAges=[];for(const k of root.querySelectorAll(".kids input")){if(k.value===""||+k.value<0||+k.value>25)return[null,"Please enter each child's age."];S.kidAges.push(+k.value);S.ages.push(+k.value)}}
@@ -107,10 +108,12 @@ const STEP={
    <div class="row"><div class="f"><label for="q_cov">Current coverage</label><select id="q_cov"><option value="">Select one</option>${["Through an employer","Through my own business","An individual plan I pay for","Marketplace (ACA) plan","COBRA","Not currently insured"].map(o=>`<option ${S.coverage===o?"selected":""}>${o}</option>`).join("")}</select></div>
    <div class="f cur" ${S.coverage==="Not currently insured"?"hidden":""}><label for="q_prem">Current monthly premium</label><select id="q_prem"><option value="">Select</option>${["Under $500","$500 to $1,000","$1,000 to $1,500","$1,500 to $2,500","More than $2,500","Not sure"].map(o=>`<option ${S.premium===o?"selected":""}>${o}</option>`).join("")}</select></div></div>
    <div class="f"><span class="lb">Monthly budget for coverage</span>${pills("budget",[["500","Under $500"],["1000","$500 to $1,000"],["2000","$1,000 to $2,000"],["9999","$2,000+"],["unsure","Not sure"]])}</div>
-   <div class="f"><span class="lb">Has anyone to be covered used tobacco in the last 6 months?</span><div class="seg c2" data-k="tob">${[["no","No"],["yes","Yes"]].map(([v,t])=>`<button type="button" data-v="${v}" class="${S.tob===v?"on":""}">${t}</button>`).join("")}</div></div>`,
-  bind:()=>{bindPills();segBind("tob");const c=root.querySelector("#q_cov");c.onchange=()=>root.querySelector(".cur").hidden=c.value==="Not currently insured"},
+   <div class="f"><span class="lb">Has anyone to be covered used tobacco in the last 6 months?</span><div class="seg c2" data-k="tob">${[["no","No"],["yes","Yes"]].map(([v,t])=>`<button type="button" data-v="${v}" class="${S.tob===v?"on":""}">${t}</button>`).join("")}</div></div>
+   <div class="f"><span class="lb">${tr("Is anyone to be covered being treated for cancer or a terminal illness?")}</span><div class="seg c2" data-k="serious">${[["no","No"],["yes","Yes"]].map(([v,t])=>`<button type="button" data-v="${v}" class="${S.serious===v?"on":""}">${tr(t)}</button>`).join("")}</div></div>
+   <div class="f"><label for="q_cond">${tr("Any pre-existing health conditions? (optional)")}</label><textarea id="q_cond" rows="2" maxlength="500" placeholder="${tr("For example: diabetes, asthma, high blood pressure. Leave blank if none.")}">${esc(S.cond||"")}</textarea></div>`,
+  bind:()=>{bindPills();segBind("tob");segBind("serious");const c=root.querySelector("#q_cov");c.onchange=()=>root.querySelector(".cur").hidden=c.value==="Not currently insured"},
   read:()=>{if(!S.work)return[null,"Please choose what best describes your work."];S.coverage=val("q_cov");if(!S.coverage)return["q_cov","Please tell us how you're covered today."];
-    S.premium=S.coverage==="Not currently insured"?"":val("q_prem");if(!S.budget)return[null,"Please choose a budget, or 'Not sure'."];if(!S.tob)return[null,"Please answer the tobacco question. It affects Marketplace prices."];}},
+    S.premium=S.coverage==="Not currently insured"?"":val("q_prem");S.cond=val("q_cond");if(!S.serious)return[null,tr("Please answer the cancer or terminal illness question.")];if(!S.budget)return[null,"Please choose a budget, or 'Not sure'."];if(!S.tob)return[null,"Please answer the tobacco question. It affects Marketplace prices."];}},
  income:{stage2:true,title:"Last step: your household income.",sub:"Used only to calculate any tax credit on your rates. Kept private and never shared.",btn:"See my rates",
   html:()=>`<div class="f"><label for="q_inc">Estimated household income for next year</label><div class="pre"><span>$</span><input id="q_inc" inputmode="numeric" placeholder="e.g. 250,000" value="${S.income?S.income.toLocaleString():""}"></div></div>`,
   bind:()=>moneyInput("q_inc"),
@@ -193,11 +196,12 @@ function qualify(R){
   const below=S.product==="health"&&!!S.income&&S.income<target(S.state);
   let score=Math.round(.2*prod+.2*geo+.2*timeline+.15*budget+.25*engage)-flags.filter(x=>x!=="repeat_24h").length*15;score=Math.max(0,Math.min(100,score));
   let cat;
-  if(prod===0||geo===0||below||flags.includes("too_fast")&&flags.includes("phone_invalid"))cat="D";
+  const serious=S.serious==="yes";
+  if(prod===0||geo===0||below||serious||flags.includes("too_fast")&&flags.includes("phone_invalid"))cat="D";
   else if(score>=80&&["asap","next"].includes(S.start)&&S.pref!=="email"&&!flags.length)cat="A";
   else if(score>=60)cat="B"; else cat="C";
   if(flags.includes("phone_invalid")&&cat!=="D")cat="C";
-  return {score,category:cat,below_target_income:!!below,breakdown:{product_eligibility:prod,geographic_eligibility:geo,coverage_timeline:timeline,budget_compatibility:budget,contact_engagement:engage},flags,lowest_premium:low};
+  return {score,category:cat,below_target_income:!!below,serious_condition:serious,breakdown:{product_eligibility:prod,geographic_eligibility:geo,coverage_timeline:timeline,budget_compatibility:budget,contact_engagement:engage},flags,lowest_premium:low};
 }
 
 /* ---------------- submit ---------------- */
@@ -221,9 +225,11 @@ async function getRates(){
 }
 async function submit(){
   const b=root.querySelector(".q-go");b.disabled=true;b.innerHTML=`<span class="spin"></span> ${S.product==="health"?"Finding every plan in "+esc(S.zip)+"…":"Finishing…"}`;
+  // Answers reach the CRM right away, before plans load; rates are added once they arrive
+  const Q0=qualify(null);const pre=S.hp?Promise.resolve(null):sendLead(null,Q0,2).catch(()=>null);
   const R=S.product==="health"?await getRates():{ok:false,reason:"not_requested"};
   RES=R;const Q=qualify(R);S.q=Q;
-  if(!S.hp){const upd=await sendLead(R,Q,2);if(upd&&upd.ok)LEAD={...LEAD,...upd,id:LEAD&&LEAD.id||upd.id,token:LEAD&&LEAD.token||upd.token};}
+  if(!S.hp){let upd=await pre;if(R&&R.ok){const u2=await sendLead(R,Q,2).catch(()=>null);if(u2&&u2.ok)upd=u2}if(upd&&upd.ok)LEAD={...LEAD,...upd,id:LEAD&&LEAD.id||upd.id,token:LEAD&&LEAD.token||upd.token};}
   gt("mm_qualified",{lead_category:(LEAD&&LEAD.category)||Q.category,value:Q.score,product:S.product});
   results(R,LEAD||{ok:true,id:null});
 }
@@ -234,7 +240,7 @@ function payload(R,Q,stage){
    consents:(()=>{const t=(document.getElementById("t_consent")?.textContent||"").replace(/\s*(Privacy|Privacidad)$/,"").trim()||S.consentText||"";if(t)S.consentText=t;const g={given:true,text:t};return{call:g,text:g,email:g,disclosure:"Shown directly above the Continue button",client_time:new Date().toISOString(),page:location.href,user_agent:navigator.userAgent}})(),
    location:{zip:S.zip,state:S.state,county:(R&&R.county)||""},
    household:{who:S.who,ages:S.ages,size:S.ages.length},
-   answers:{start:S.start,work:S.work||"",current_coverage:S.coverage||"",current_premium:S.premium||"",income:S.income||null,budget:S.budget||"",tobacco:S.tob||"",
+   answers:{start:S.start,dob:S.dob||"",conditions:S.cond||"",serious_condition:S.serious||"",work:S.work||"",current_coverage:S.coverage||"",current_premium:S.premium||"",income:S.income||null,budget:S.budget||"",tobacco:S.tob||"",
             business_name:S.biz||"",employees:S.emps||"",renewal_month:S.renewal||""},
    qualification:Q,
    rates:R?{status:R.ok?"shown":(R.reason||"n/a"),count:R.ok?R.plans.length:0,carriers:R.ok?(R.carriers||[]).length:0,lowest:Q.lowest_premium,year:R.year||null}:{},
@@ -268,12 +274,14 @@ function results(R,L){
   const ag=(L&&L.agent)||{name:QCONFIG.specialistName,phone:QCONFIG.callerNumber,title:QCONFIG.specialistTitle};
   const ini=ag.name.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
   const cat=(L&&L.category)||S.q.category;S.q.category=cat;const isD=cat==="D", rates=R.ok&&R.plans&&R.plans.length;
-  const outOfArea=isD&&!S.q.below_target_income;
+  const outOfArea=isD&&!S.q.below_target_income&&!S.q.serious_condition;
   const carriers=rates?(R.carriers&&R.carriers.length?R.carriers:[...new Set(R.plans.map(p=>p.issuer).filter(Boolean))].sort()):[];
   const when={call:`will call you within about ${QCONFIG.callbackMinutes} minutes`,text:"will text you shortly",email:"will email you shortly"}[S.pref];
   const portal=L&&L.id?`${ES?"/es/estado/":"/status/"}?id=${encodeURIComponent(L.id)}&t=${encodeURIComponent(L.token)}`:"";
   const head=outOfArea
     ?`<h2>We're not able to complete this request.</h2><p>Our licensed professionals can't help with this request in ${esc(Q_NAMES[S.state]||"your area")} yet${rates?", but you can still compare the Marketplace plans below":""}. For every plan available to you, visit <a href="${HC}" target="_blank" rel="noopener">HealthCare.gov</a> or your state's official marketplace.</p>`
+    :isD&&S.q.serious_condition
+    ?`<h2>${rates?R.plans.length+" plans available to you.":"Here are your next steps."}</h2><p>Marketplace plans must cover pre-existing conditions, including cancer, and can't charge you more because of your health. The best place to enroll is <a href="${HC}" target="_blank" rel="noopener">HealthCare.gov</a> or your state's official marketplace, where you can also get any tax credit you qualify for.</p>`
     :isD
     ?`<h2>${rates?R.plans.length+" plans available to you.":"Here are your next steps."}</h2><p>Based on your household income, you may qualify for premium tax credits that are only available through the official Marketplace. You can enroll with these savings at <a href="${HC}" target="_blank" rel="noopener">HealthCare.gov</a>.</p>`
     :rates?`<h2>${R.plans.length} plans from ${carriers.length} carrier${carriers.length>1?"s":""}.</h2><p>Every Marketplace plan available in ${esc(R.county||"your area")}. ${esc(ag.name)}, a licensed insurance professional, ${when}.${portal?` <a href="${portal}">Track your request</a>.`:""}</p>`
