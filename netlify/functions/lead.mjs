@@ -4,7 +4,7 @@
 import { json, db, settings, qualify, route, bumpLoad, publicAgent, alert, confirm, stateFromZip, rid, body, ipOf, limit, tooMany, same, ID_RE, TOKEN_RE, str, oneOf, num, NAMES , loadAdvisors } from "../lib/common.mjs";
 
 // Only known answer fields are kept, each with a type and length limit. Anything else is dropped.
-const ANSWERS = { start: ["asap", "next", "later", "research"], work: ["self", "owner", "w2", "between", "other"], tobacco: ["yes", "no"], budget: ["500", "1000", "2000", "9999", "unsure"] };
+const ANSWERS = { start: ["asap", "next", "later", "research"], work: ["self", "owner", "w2", "between", "other"], tobacco: ["yes", "no"], serious_condition: ["yes", "no"], budget: ["500", "1000", "2000", "9999", "unsure"] };
 function clean(a) {
   if (!a || typeof a !== "object") return {};
   const o = {};
@@ -12,6 +12,8 @@ function clean(a) {
   for (const k of ["current_coverage", "current_premium", "current_carrier", "business_name", "employees", "renewal_month"]) if (a[k] != null) o[k] = str(a[k], 120);
   if (a.income != null) o.income = num(a.income, 0, 1e8);
   if (a.doctors != null) o.doctors = str(a.doctors, 300);
+  if (a.dob != null && /^\d{4}-\d{2}-\d{2}$/.test(String(a.dob))) o.dob = String(a.dob);
+  if (a.conditions != null) o.conditions = str(a.conditions, 500);
   if (a.prescriptions != null) o.prescriptions = oneOf(String(a.prescriptions), ["yes", "no", ""]);
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
 }
@@ -39,18 +41,20 @@ export default async (req, context) => {
     const secs = num(b.tracking?.seconds, 0, 86400); if (secs != null) L.tracking = { ...L.tracking, seconds: secs };
     const keep = (L.qualification?.flags || []).filter((f) => f === "duplicate");
     L.qualification = qualify(L, cfg, keep);
+    if (L.answers.serious_condition === "yes") { L.qualification.category = "D"; L.qualification.serious_condition = true; }   // cancer or terminal illness: not worked, sent to HealthCare.gov
     L.qualification_status = "complete"; L.stage = 2; L.updated = now;
+    const firstQual = !(L.events || []).some((e) => e.type === "qualified");   // the form sends answers first, then rates: alert only once
     L.events.push({ t: now, type: "qualified", category: L.qualification.category, score: L.qualification.score });
     const cat = L.qualification.category;
-    if (cat === "D" && L.status !== "enrolled") { L.status = "lost"; L.lost_reason = L.qualification.below_target_income ? "Below target income" : "Not eligible"; }
+    if (cat === "D" && L.status !== "enrolled") { L.status = "lost"; L.lost_reason = L.qualification.serious_condition ? "Cancer or terminal illness" : L.qualification.below_target_income ? "Below target income" : "Not eligible"; }
     if (cat !== "D" && !L.agent) {
       const a = await route(L, cfg, store);
       if (a) { L.agent = { id: a.id, name: a.name, phone: a.phone, email: a.email || "", webhook: a.webhook || "", title: a.title || "" }; L.status = "assigned"; await bumpLoad(store, a.id, 1); }
     }
     await store.setJSON(`lead/${L.id}`, L);
     const firstAlert = cfg.delivery === "qualified";
-    if (cat !== "D" || cfg.sendCategoryD) await alert(L, cfg, firstAlert ? "new_lead" : "qualified");
-    if (firstAlert && cat !== "D") await confirm(L, cfg);
+    if (firstQual && (cat !== "D" || cfg.sendCategoryD)) await alert(L, cfg, firstAlert ? "new_lead" : "qualified");
+    if (firstQual && firstAlert && cat !== "D") await confirm(L, cfg);
     return json({ ok: true, id: L.id, category: cat, score: L.qualification.score, agent: cat === "D" ? null : publicAgent(L.agent) });
   }
 
