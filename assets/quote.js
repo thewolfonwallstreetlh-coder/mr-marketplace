@@ -231,6 +231,7 @@ async function submit(){
   const R=S.product==="health"?await getRates():{ok:false,reason:"not_requested"};
   RES=R;const Q=qualify(R);S.q=Q;
   if(!S.hp){let upd=await pre;if(R&&R.ok){const u2=await sendLead(R,Q,2).catch(()=>null);if(u2&&u2.ok)upd=u2}if(upd&&upd.ok)LEAD={...LEAD,...upd,id:LEAD&&LEAD.id||upd.id,token:LEAD&&LEAD.token||upd.token};}
+  if(!S.hp&&!S.adsSent&&window.MM_ADS_LEAD&&((LEAD&&LEAD.category)||Q.category)!=="D"){S.adsSent=true;gt("conversion",{send_to:window.MM_ADS_LEAD,value:1.0,currency:"USD",transaction_id:(LEAD&&LEAD.id)||""});}
   gt("mm_qualified",{lead_category:(LEAD&&LEAD.category)||Q.category,value:Q.score,product:S.product});
   results(R,LEAD||{ok:true,id:null});
 }

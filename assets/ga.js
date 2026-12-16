@@ -1,2 +1,2 @@
-/* Google Analytics 4 bootstrap (kept in a file so the Content-Security-Policy can forbid inline scripts) */
-(function(){var id=document.currentScript&&document.currentScript.getAttribute("data-id");if(!id)return;window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag("js",new Date());gtag("config",id);})();
+/* Google tag + Google Ads bootstrap (kept in a file so the Content-Security-Policy can forbid inline scripts) */
+(function(){var c=document.currentScript;if(!c)return;var id=c.getAttribute("data-id"),ads=c.getAttribute("data-ads"),lbl=c.getAttribute("data-ads-label");window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag("js",new Date());if(id)gtag("config",id);if(ads)gtag("config",ads);if(ads&&lbl)window.MM_ADS_LEAD=ads+"/"+lbl;})();
